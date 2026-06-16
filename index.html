@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Solana RPC Benchmarker</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#08080f;color:#e2e2f0;font-family:monospace;padding:20px}
+h1{color:#9945FF;margin-bottom:4px;font-size:20px}
+.sub{color:#55557a;font-size:12px;margin-bottom:20px}
+button{background:#9945FF;color:#fff;border:none;padding:12px 24px;border-radius:8px;font-family:monospace;font-size:14px;cursor:pointer;margin-bottom:16px}
+button:disabled{background:#2a1a4a;color:#55557a}
+#status{color:#55557a;font-size:12px;margin-bottom:16px;min-height:16px}
+.card{background:#0f0f1a;border:1px solid #1c1c30;border-radius:10px;padding:14px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.card.good{border-color:#14F195}
+.card.mid{border-color:#FFB800}
+.card.bad{border-color:#FF4545}
+.name{font-size:14px;font-weight:bold}
+.url{font-size:11px;color:#55557a;margin-top:3px}
+.lat{font-size:22px;font-weight:bold;text-align:right}
+.lat.good{color:#14F195}
+.lat.mid{color:#FFB800}
+.lat.bad{color:#FF4545}
+.unit{font-size:11px;color:#55557a}
+.rec{background:#0f1a12;border:1px solid #14F195;border-radius:10px;padding:14px;margin-top:8px;display:none}
+.rec-title{font-size:11px;color:#55557a;margin-bottom:6px}
+.rec-val{color:#14F195;font-size:14px;font-weight:bold}
+</style>
+</head>
+<body>
+<h1>rpc-bench</h1>
+<div class="sub">// solana rpc endpoint benchmarker</div>
+<button id="btn" onclick="run()">&#9654; Run Benchmark</button>
+<div id="status">ready — click run to start</div>
+<div id="grid"></div>
+<div class="rec" id="rec">
+<div class="rec-title">recommendation</div>
+<div class="rec-val" id="recval"></div>
+</div>
+<script>
+const EPS=[
+{name:"Helius",url:"https://mainnet.helius-rpc.com/?api-key=demo",tag:"premium"},
+{name:"Solana Public",url:"https://api.mainnet-beta.solana.com",tag:"public"},
+{name:"Triton",url:"https://free.rpcpool.com",tag:"pool"},
+{name:"GenesysGo",url:"https://ssc-dao.genesysgo.net",tag:"dao"},
+{name:"Ankr",url:"https://rpc.ankr.com/solana",tag:"public"}
+];
+let results={};
+function build(){
+document.getElementById('grid').innerHTML=EPS.map((e,i)=>`
+<div class="card" id="c${i}">
+<div><div class="name">${e.name} <span style="font-size:10px;color:#55557a">[${e.tag}]</span></div>
+<div class="url">${e.url}</div></div>
+<div style="text-align:right"><div class="lat" id="l${i}" style="color:#55557a">-</div>
+<div class="unit">ms</div>
+<div style="font-size:11px;color:#55557a" id="s${i}">idle</div></div>
+</div>`).join('');
+}
+async function ping(url){
+const b=JSON.stringify({jsonrpc:"2.0",id:1,method:"getSlot",params:[]});
+const t=performance.now();
+try{
+const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:b,signal:AbortSignal.timeout(4000)});
+if(!r.ok)return null;
+await r.json();
+return Math.round(performance.now()-t);
+}catch{return null;}
+}
+async function bench(i){
+document.getElementById(`l${i}`).textContent='...';
+document.getElementById(`s${i}`).textContent='testing';
+const times=[];
+for(let r=0;r<3;r++){const t=await ping(EPS[i].url);if(t!==null)times.push(t);await new Promise(x=>setTimeout(x,200));}
+const avg=times.length?Math.round(times.reduce((a,b)=>a+b,0)/times.length):null;
+results[i]={avg,name:EPS[i].name};
+const c=avg===null?'bad':avg<300?'good':avg<800?'mid':'bad';
+document.getElementById(`c${i}`).className=`card ${c}`;
+document.getElementById(`l${i}`).className=`lat ${c}`;
+document.getElementById(`l${i}`).textContent=avg??'-';
+document.getElementById(`s${i}`).textContent=avg===null?'timeout':avg<300?'fast':avg<800?'ok':'slow';
+}
+async function run(){
+const btn=document.getElementById('btn');
+btn.disabled=true;
+results={};
+build();
+document.getElementById('rec').style.display='none';
+document.getElementById('status').textContent='benchmarking...';
+await Promise.all(EPS.map((_,i)=>bench(i)));
+const sorted=Object.entries(results).filter(([,v])=>v.avg!==null).sort(([,a],[,b])=>a.avg-b.avg);
+if(sorted.length){
+document.getElementById('recval').textContent='-> '+sorted[0][1].name+' - '+sorted[0][1].avg+'ms avg';
+document.getElementById('rec').style.display='block';
+}
+document.getElementById('status').textContent='done - '+sorted.length+'/'+EPS.length+' responded - '+new Date().toLocaleTimeString();
+btn.disabled=false;
+}
+build();
+</script>
+</body>
+</html>
